@@ -56,6 +56,27 @@ describe('print keyword extraction', () => {
     ]);
   });
 
+  it('matches complete saved styles before grouping adjacent keywords', () => {
+    const text = '원인가운데대책\n성과와 장식';
+    const core = { id: 'core', name: '서식1', bold: true, color: '#B42318' };
+    const support = { id: 'support', name: '서식2', bold: false, backgroundColor: '#fff1a8' };
+    const formatting = [
+      styled(text, '원인', { bold: true, color: '#b42318' }),
+      styled(text, '가운데', { backgroundColor: '#fff1a8' }),
+      styled(text, '대책', { bold: true, color: '#b42318' }),
+      styled(text, '성과', { backgroundColor: '#fff1a8' }),
+      styled(text, '장식', { bold: true, color: '#b42318', backgroundColor: '#fff1a8' }),
+    ];
+    expect(getAnswerKeywords(text, formatting, [core])).toEqual([[
+      [{ text: '원인', bold: true, color: '#b42318' }],
+      [{ text: '대책', bold: true, color: '#b42318' }],
+    ]]);
+    expect(getAnswerKeywords(text, formatting, [core, support])).toEqual([
+      [[{ text: '원인', bold: true, color: '#b42318' }, { text: '가운데', backgroundColor: '#fff1a8' }, { text: '대책', bold: true, color: '#b42318' }]],
+      [[{ text: '성과', backgroundColor: '#fff1a8' }]],
+    ]);
+  });
+
   it('prints no keywords for unformatted answers or malformed styling', () => {
     expect(getAnswerKeywords('강조 없는 답변')).toEqual([]);
     expect(getAnswerKeywords('강조 없는 답변', [])).toEqual([]);

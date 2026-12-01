@@ -8,6 +8,7 @@ import {
   PRINT_CATEGORY_OPTIONS, PRINT_STATUS_OPTIONS, hasPrintableAnswer, printFileName, selectPrintEntries,
   type PrintAnswerMode, type PrintStatusFilter,
 } from '../lib/printScript';
+import { formattingStyle } from './FormattedText';
 import PrintSheet from './PrintSheet';
 import './print.css';
 
@@ -40,12 +41,29 @@ function readPreferences(): PrintPreferences {
   }
 }
 
+function readKeywordPresets(key: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function PrintDialog({ project, stage, outline, categoryById, initialCategory, initialStatus }: PrintDialogProps) {
   const [category, setCategory] = useState(initialCategory);
   const [status, setStatus] = useState(initialStatus);
   const [{ mode, skipEmpty }, setPreferences] = useState(readPreferences);
+  const keywordPresetsKey = `${PREFERENCES_KEY}-keyword-presets:${project.id}`;
+  const [selectedPresetIds, setSelectedPresetIds] = useState(() => readKeywordPresets(keywordPresetsKey));
   const [printedAt] = useState(() => new Date().toLocaleDateString('ko-KR'));
-  const candidates = useMemo(() => selectPrintEntries(outline, categoryById, { category, status }), [outline, categoryById, category, status]);
+  const keywordPresets = useMemo(() => project.answerStylePresets?.filter(preset =>
+    preset.bold || preset.color || preset.backgroundColor) ?? [], [project.answerStylePresets]);
+  const selectedPresets = useMemo(() => keywordPresets.filter(preset => selectedPresetIds.includes(preset.id)),
+    [keywordPresets, selectedPresetIds]);
+  const hasKeywordFilter = mode === 'keywords' && selectedPresets.length > 0;
+  const candidates = useMemo(() => selectPrintEntries(outline, categoryById, { category, status }, hasKeywordFilter ? selectedPresets : undefined),
+    [outline, categoryById, category, status, hasKeywordFilter, selectedPresets]);
   const entries = useMemo(() => skipEmpty ? candidates.filter(entry => hasPrintableAnswer(entry, mode)) : candidates, [candidates, skipEmpty, mode]);
   const unanswered = candidates.filter(entry => !entry.node.answer.trim()).length;
   const unemphasized = candidates.filter(entry => entry.node.answer.trim() && !entry.keywordLines.length).length;
@@ -56,6 +74,13 @@ export default function PrintDialog({ project, stage, outline, categoryById, ini
   useEffect(() => {
     try { localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ mode, skipEmpty })); } catch { /* Printing works without remembered preferences. */ }
   }, [mode, skipEmpty]);
+
+  useEffect(() => {
+    try {
+      if (selectedPresets.length) localStorage.setItem(keywordPresetsKey, JSON.stringify(selectedPresets.map(preset => preset.id)));
+      else localStorage.removeItem(keywordPresetsKey);
+    } catch { /* Printing works without remembered preferences. */ }
+  }, [keywordPresetsKey, selectedPresets]);
 
   useEffect(() => {
     // Browsers suggest the document title as the PDF name, including for Ctrl+P while this dialog is open.
@@ -77,9 +102,11 @@ export default function PrintDialog({ project, stage, outline, categoryById, ini
   }
 
   // The preview and the print copy share one element, so unrelated app re-renders skip both.
-  const sheet = useMemo(() => <PrintSheet company={project.company} role={project.role} stage={stage} entries={entries} scope={{ category, status }} mode={mode} printedAt={printedAt} />,
-    [project.company, project.role, stage, entries, category, status, mode, printedAt]);
+  const sheet = useMemo(() => <PrintSheet company={project.company} role={project.role} stage={stage} entries={entries}
+    scope={{ category, status }} mode={mode} hasKeywordFilter={hasKeywordFilter} printedAt={printedAt} />,
+    [project.company, project.role, stage, entries, category, status, mode, hasKeywordFilter, printedAt]);
   const excluded = candidates.length - entries.length;
+  const emptyKeywordLabel = hasKeywordFilter ? '선택한 서식의 키워드가 없는' : '강조 키워드가 없는';
   return <div className="print-dialog">
     <section className="print-settings" aria-label="인쇄 설정">
       <p className="eyebrow">PRINT FOR PRACTICE</p>
@@ -108,13 +135,29 @@ export default function PrintDialog({ project, stage, outline, categoryById, ini
           <span className="print-mode-copy"><strong>{option.label}</strong><small>{option.description}</small></span>
         </label>)}
       </fieldset>
+      {mode === 'keywords' && keywordPresets.length > 0 && <fieldset className="print-keyword-formats">
+        <legend className="form-label">출력할 강조 서식</legend>
+        <p className="print-keyword-help">여러 서식을 함께 선택할 수 있어요.</p>
+        <div className="print-keyword-options">
+          <button type="button" aria-pressed={!hasKeywordFilter} onClick={() => setSelectedPresetIds([])}>모든 강조</button>
+          {keywordPresets.map(preset => {
+            return <button key={preset.id} type="button" aria-pressed={selectedPresetIds.includes(preset.id)}
+              onClick={() => setSelectedPresetIds(current => current.includes(preset.id)
+                ? current.filter(id => id !== preset.id) : [...current, preset.id])}>
+              <span className="print-keyword-sample" aria-hidden="true" style={formattingStyle({
+                bold: preset.bold ? true : undefined, color: preset.color, backgroundColor: preset.backgroundColor,
+              })}>가</span>{preset.name}
+            </button>;
+          })}
+        </div>
+      </fieldset>}
       <label className="print-skip">
         <input type="checkbox" checked={skipEmpty} onChange={event => setPreferences(current => ({ ...current, skipEmpty: event.target.checked }))} />
-        <span>{mode === 'keywords' ? '강조 키워드가 없는 질문 제외' : '답변을 작성하지 않은 질문 제외'}</span>
+        <span>{mode === 'keywords' ? `${emptyKeywordLabel} 질문 제외` : '답변을 작성하지 않은 질문 제외'}</span>
       </label>
       <div className="print-summary" role="status">
         <p><strong>질문 {entries.length}개</strong>를 인쇄해요.{excluded > 0 && ` ${excluded}개는 제외했어요.`}</p>
-        {!skipEmpty && mode === 'keywords' && unemphasized > 0 && <p className="print-summary-note">강조 키워드가 없는 답변 {unemphasized}개는 안내 문구로 표시돼요.</p>}
+        {!skipEmpty && mode === 'keywords' && unemphasized > 0 && <p className="print-summary-note">{emptyKeywordLabel} 답변 {unemphasized}개는 안내 문구로 표시돼요.</p>}
         {!skipEmpty && unanswered > 0 && <p className="print-summary-note">답변을 작성하지 않은 질문 {unanswered}개가 포함돼요.</p>}
       </div>
       <button type="button" className="button button-primary form-submit" disabled={!entries.length} onClick={() => void print()}>PDF로 인쇄<Printer size={16} /></button>

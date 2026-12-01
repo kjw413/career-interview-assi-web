@@ -12,17 +12,20 @@ interface PrintSheetProps {
   entries: PrintEntry[];
   scope: PrintScope;
   mode: PrintAnswerMode;
+  hasKeywordFilter: boolean;
   printedAt: string;
 }
 
-function PrintAnswer({ entry, mode }: { entry: PrintEntry; mode: PrintAnswerMode }) {
+function PrintAnswer({ entry, mode, hasKeywordFilter }: { entry: PrintEntry; mode: PrintAnswerMode; hasKeywordFilter: boolean }) {
   const { answer, answerFormatting } = entry.node;
   if (!answer.trim()) return <span className="print-placeholder">답변을 아직 작성하지 않았어요.</span>;
   if (mode === 'full') {
     const trimmed = trimFormattedText(answer, answerFormatting);
     return <FormattedText text={trimmed.text} formatting={trimmed.formatting} />;
   }
-  if (!entry.keywordLines.length) return <span className="print-placeholder">강조 표시한 키워드가 없어요.</span>;
+  if (!entry.keywordLines.length) return <span className="print-placeholder">
+    {hasKeywordFilter ? '선택한 서식의 키워드가 없어요.' : '강조 표시한 키워드가 없어요.'}
+  </span>;
   return <>{entry.keywordLines.map((line, lineIndex) => <span className="print-keyword-line" key={lineIndex}>
     {line.map((keyword, index) => <Fragment key={index}>
       {/* The non-breaking space keeps each separator at the end of a wrapped line. */}
@@ -33,7 +36,7 @@ function PrintAnswer({ entry, mode }: { entry: PrintEntry; mode: PrintAnswerMode
 }
 
 /** One continuous document; the browser paginates it so long answers flow onto the next page instead of being cut. */
-export default function PrintSheet({ company, role, stage, entries, scope, mode, printedAt }: PrintSheetProps) {
+export default function PrintSheet({ company, role, stage, entries, scope, mode, hasKeywordFilter, printedAt }: PrintSheetProps) {
   const title = mode === 'keywords' ? '면접 키워드 노트' : '면접 답변 스크립트';
   const scopeLabel = PRINT_CATEGORY_OPTIONS.find(option => option.id === scope.category)?.label;
   const statusLabel = PRINT_STATUS_OPTIONS.find(option => option.id === scope.status)?.label;
@@ -60,9 +63,9 @@ export default function PrintSheet({ company, role, stage, entries, scope, mode,
           style={depth ? { marginLeft: `${Math.min(depth, 3) * 5}mm` } : undefined}>
           <p className="print-item-meta"><span className="print-item-label">{label}</span>{details.map((detail, index) => <span key={index}>{detail}</span>)}</p>
           <p className="print-item-question"><span className="print-mark" aria-hidden="true">Q</span>{node.question.trim() || <span className="print-placeholder">질문을 아직 작성하지 않았어요.</span>}</p>
-          <div className="print-item-answer"><span className="print-mark" aria-hidden="true">A</span><PrintAnswer entry={entry} mode={mode} /></div>
+          <div className="print-item-answer"><span className="print-mark" aria-hidden="true">A</span><PrintAnswer entry={entry} mode={mode} hasKeywordFilter={hasKeywordFilter} /></div>
         </li>;
       })}
-    </ol> : <p className="print-sheet-empty">인쇄할 질문이 없어요. 출력 분야나 준비 상태를 바꿔 보세요.</p>}
+    </ol> : <p className="print-sheet-empty">인쇄할 질문이 없어요. {hasKeywordFilter ? '강조 서식이나 출력 범위를 바꿔 보세요.' : '출력 분야나 준비 상태를 바꿔 보세요.'}</p>}
   </article>;
 }

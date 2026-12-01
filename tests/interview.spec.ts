@@ -1214,6 +1214,57 @@ test('prints full answer scripts or only emphasized keywords on A4 and names the
   await expect(dialog).toBeHidden();
 });
 
+test('filters the print preview and PDF by one or several saved answer styles', async ({ page }) => {
+  await openQuestion(page, '온보딩에서 어떤 문제를 발견했고, 어떻게 개선했나요?');
+  const toolbar = editor(page).getByRole('toolbar', { name: '나의 답변 서식', exact: true });
+  await selectRichText(page, '나의 답변', '사용자 인터뷰');
+  await toolbar.getByRole('button', { name: '굵게', exact: true }).click();
+  await saveAnswerPreset(page, '서식1');
+  await selectRichText(page, '나의 답변', '3단계');
+  await toolbar.getByRole('button', { name: '배경색', exact: true }).click();
+  await toolbar.getByRole('button', { name: '배경색 노랑', exact: true }).click();
+  await saveAnswerPreset(page, '서식2');
+  await saved(page);
+  await closeEditor(page);
+
+  const openPrint = () => page.getByRole('button', { name: 'PDF 인쇄', exact: true }).click();
+  await openPrint();
+  const dialog = page.getByRole('dialog', { name: '질문·답변 인쇄', exact: true });
+  const formats = dialog.getByRole('group', { name: '출력할 강조 서식' });
+  const keywords = dialog.getByRole('region', { name: '인쇄 미리보기', exact: true }).locator('.print-keyword');
+  const all = formats.getByRole('button', { name: '모든 강조', exact: true });
+  const core = formats.getByRole('button', { name: '서식1', exact: true });
+  const support = formats.getByRole('button', { name: '서식2', exact: true });
+  await dialog.getByRole('radio', { name: /^강조 키워드만/ }).check();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(keywords).toHaveText(['사용자 인터뷰', '3단계']);
+
+  await core.click();
+  await support.click();
+  await expect(core).toHaveAttribute('aria-pressed', 'true');
+  await expect(support).toHaveAttribute('aria-pressed', 'true');
+  await expect(keywords).toHaveText(['사용자 인터뷰', '3단계']);
+  await support.click();
+  await expect(keywords).toHaveText(['사용자 인터뷰']);
+  await dialog.getByRole('checkbox', { name: '선택한 서식의 키워드가 없는 질문 제외', exact: true }).check();
+  await expect(dialog.getByRole('status')).toContainText('질문 1개를 인쇄해요.');
+
+  const text = printedText(await readPrintedPdf(await page.pdf({ preferCSSPageSize: true })));
+  expect(text).toContain('사용자인터뷰');
+  expect(text).not.toContain('3단계');
+
+  await dialog.getByRole('radio', { name: /^전체 답변/ }).check();
+  await expect(formats).toBeHidden();
+  await expect(dialog.getByRole('region', { name: '인쇄 미리보기', exact: true }).locator('.formatted-keyword', { hasText: '3단계' })).toBeVisible();
+  await dialog.getByRole('radio', { name: /^강조 키워드만/ }).check();
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click();
+  await openPrint();
+  await expect(core).toHaveAttribute('aria-pressed', 'true');
+  await expect(keywords).toHaveText(['사용자 인터뷰']);
+  await all.click();
+  await expect(keywords).toHaveText(['사용자 인터뷰', '3단계']);
+});
+
 test('prints a long answer across A4 pages inside the narrow margins without cutting any text', async ({ page }) => {
   const token = `https://example.com/${'long-path-segment-'.repeat(14)}end`;
   const answer = `${token} ${'인쇄할 때 어떤 줄도 잘리지 않고 다음 쪽으로 자연스럽게 이어져야 합니다. '.repeat(120)}마지막 문장까지 모두 인쇄됩니다.`;

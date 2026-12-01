@@ -1,4 +1,4 @@
-import type { InterviewNode, InterviewStage, QuestionCategory, QuestionCategoryFilter, TextFormatting } from '../types';
+import type { AnswerStylePreset, InterviewNode, InterviewStage, QuestionCategory, QuestionCategoryFilter, TextFormatting } from '../types';
 import type { QuestionOutlineEntry } from './tree';
 import { QUESTION_CATEGORIES } from './questionCategories';
 import { validateTextFormatting } from './textFormatting';
@@ -56,9 +56,15 @@ function trimKeyword(keyword: AnswerKeyword): AnswerKeyword {
 }
 
 /** Collect bold, colored or highlighted answer text per line; malformed styling yields no keywords. */
-export function getAnswerKeywords(text: string, formatting?: TextFormatting[]): AnswerKeyword[][] {
+export function getAnswerKeywords(text: string, formatting?: TextFormatting[], presets?: readonly AnswerStylePreset[]): AnswerKeyword[][] {
   let ranges: TextFormatting[];
   try { ranges = validateTextFormatting(formatting ?? [], text); } catch { return []; }
+  if (presets?.length) {
+    ranges = ranges.filter(range => presets.some(preset =>
+      Boolean(range.bold) === preset.bold
+      && range.color === preset.color?.toLowerCase()
+      && range.backgroundColor === preset.backgroundColor?.toLowerCase()));
+  }
   const lines: AnswerKeyword[][] = [];
   let offset = 0;
   let rangeIndex = 0;
@@ -100,7 +106,12 @@ export function trimFormattedText(text: string, formatting?: TextFormatting[]): 
 }
 
 /** Keep the question flow order and stable labels; categories and status only choose what is printed. */
-export function selectPrintEntries(outline: QuestionOutlineEntry[], categoryById: ReadonlyMap<string, QuestionCategory>, scope: PrintScope): PrintEntry[] {
+export function selectPrintEntries(
+  outline: QuestionOutlineEntry[],
+  categoryById: ReadonlyMap<string, QuestionCategory>,
+  scope: PrintScope,
+  keywordPresets?: readonly AnswerStylePreset[],
+): PrintEntry[] {
   const labels = new Map(outline.map(entry => [entry.node.id, entry.label]));
   const entries: PrintEntry[] = [];
   for (const entry of outline) {
@@ -110,7 +121,7 @@ export function selectPrintEntries(outline: QuestionOutlineEntry[], categoryById
     entries.push({
       ...entry, category,
       parentLabel: entry.parentId ? labels.get(entry.parentId) : undefined,
-      keywordLines: getAnswerKeywords(entry.node.answer, entry.node.answerFormatting),
+      keywordLines: getAnswerKeywords(entry.node.answer, entry.node.answerFormatting, keywordPresets),
     });
   }
   return entries;
